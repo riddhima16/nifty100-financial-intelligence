@@ -1,0 +1,33 @@
+# Virtual environment
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# Database (too large for git)
+*.db
+
+# Raw data files (proprietary)
+data/raw/*.xlsx
+data/supporting/*.xlsx
+
+# Generated outputs
+output/
+reports/tearsheets/
+reports/sector/
+reports/portfolio/
+reports/radar_charts/
+
+# Environment config
+.env
+
+# Mac
+.DS_Store
+
+# Test artifacts
+.pytest_cache/
+htmlcov/
+*.html
+
+# IDE
+.vscode/
