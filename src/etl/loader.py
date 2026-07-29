@@ -227,6 +227,18 @@ def load_file(table_name: str) -> pd.DataFrame:
                 logger.warning("  %-20s: %d year values could not be parsed",
                                table_name, parse_errors)
 
+    # ── Drop non-annual rows (TTM, partial periods) ───────────────────────
+    # TTM = Trailing Twelve Months (current partial year — not a full FY)
+    # "9m", "15m" = companies that changed fiscal year mid-period
+    # All produce PARSE_ERROR years and must be excluded from the database.
+    if year_col and year_col in df.columns and table_name != "documents":
+        before_drop = len(df)
+        df = df[df[year_col] != "PARSE_ERROR"].reset_index(drop=True)
+        dropped = before_drop - len(df)
+        if dropped > 0:
+            logger.info("  %-20s: dropped %d non-annual rows (TTM/partial periods)",
+                        table_name, dropped)
+    
     logger.info("  %-20s clean rows: %d", table_name, len(df))
     return df
 
@@ -274,6 +286,50 @@ def load_all() -> dict[str, pd.DataFrame]:
             logger.error("LOAD ERROR — %s: %s", table_name, e)
             failures.append(table_name)
 
+    
+    # ── Filter orphan company_ids from all child tables ────────────────────
+    # 8 companies appear in financial statement files but not in companies.xlsx
+    # (full Nifty 100 vs the 92-company filtered master list).
+    # Remove their rows from all child tables to maintain FK integrity (DQ-03).
+    if "companies" in results:
+        comp_df   = results["companies"]
+        id_col    = "id" if "id" in comp_df.columns else "company_id"
+        valid_ids = set(comp_df[id_col].dropna().unique())
+
+        for tname in list(results.keys()):
+            if tname == "companies":
+                continue
+            df = results[tname]
+            if "company_id" not in df.columns:
+                continue
+            before = len(df)
+            results[tname] = (df[df["company_id"].isin(valid_ids)]
+                              .reset_index(drop=True))
+            removed = before - len(results[tname])
+            if removed > 0:
+                logger.info("  Filtered %d orphan rows from %-20s",
+                            removed, tname)
+
+    # ── Deduplicate (company_id, year) pairs ──────────────────────────────
+    # DQ-02: keep last occurrence per spec. Log count per table.
+    time_series_tables = ["profitandloss", "balancesheet", "cashflow",
+                          "financial_ratios"]
+    for tname in time_series_tables:
+        if tname not in results:
+            continue
+        df = results[tname]
+        if "company_id" not in df.columns or "year" not in df.columns:
+            continue
+        before = len(df)
+        results[tname] = (df.drop_duplicates(subset=["company_id", "year"],
+                                              keep="last")
+                           .reset_index(drop=True))
+        removed = before - len(results[tname])
+        if removed > 0:
+            logger.info("  DQ-02 dedup: removed %d duplicate rows from %-20s",
+                        removed, tname)
+    
+    
     return results
 
 
